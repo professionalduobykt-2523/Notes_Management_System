@@ -1,40 +1,21 @@
-const dns = require("dns");
-dns.setServers(["8.8.8.8", "1.1.1.1"]);
+const express = require("express");
+const mongoose = require("mongoose");
+const cors = require("cors");
+const path = require("path");
 
+const app = express();
 
-const express = require('express');
-const fs = require('fs');
-const path = require('path');
-const mongoose = require('mongoose');
-const { text } = require("stream/consumers");
-const app = express()
-const port = 3000
-
-app.use(express.static('public'))
-app.use(express.json())
+app.use(cors());
+app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// Serve frontend files locally if needed
+app.use(express.static(path.join(__dirname, "public")));
 
-
-//Connect To the MongoDB
-
-mongoose.connect(
-  "mongodb+srv://rakhi57776_db_user:7835812188@cluster0.fgcgb6v.mongodb.net/Data_Store?retryWrites=true&w=majority&appName=Cluster0"
-)
-
-  .then(() => {
-    console.log("✅ MongoDB Atlas Connected Successfully")
-  })
-  .catch((err) => {
-    console.log("❌ Connection Error:", err)
-  })
-
-
-
-//Create Schema
+// MongoDB connection from environment variable
+const MONGODB_URI = process.env.MONGODB_URI;
 
 const NotesSchema = new mongoose.Schema({
-
   date: {
     type: String,
     required: true
@@ -43,95 +24,94 @@ const NotesSchema = new mongoose.Schema({
     type: String,
     required: true
   }
-})
+});
 
-const notes = mongoose.model("notes", NotesSchema)
+const Note = mongoose.model("notes", NotesSchema);
 
+// Get all notes
+app.get("/record", async (req, res) => {
+  try {
+    res.json(await Note.find());
+  } catch (error) {
+    res.status(500).json({ message: "Failed to fetch notes" });
+  }
+});
 
+// Add a note
+app.post("/record", async (req, res) => {
+  try {
+    const { date, text } = req.body;
+    const note = await Note.create({ date, text });
+    res.status(201).json(note);
+  } catch (error) {
+    res.status(400).json({ message: "Failed to create note" });
+  }
+});
 
-/*------------------------------------------------------------------
-                        ROUTERS
--------------------------------------------------------------------*/
+// Find notes by date
+app.get("/record/:date", async (req, res) => {
+  try {
+    const result = await Note.find({ date: req.params.date });
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ message: "Failed to find notes" });
+  }
+});
 
+// Update a note
+app.put("/record/:id", async (req, res) => {
+  try {
+    const updated = await Note.findByIdAndUpdate(
+      req.params.id,
+      { date: req.body.date, text: req.body.text },
+      { new: true, runValidators: true }
+    );
 
+    if (!updated) {
+      return res.status(404).json({ message: "Note not found" });
+    }
 
+    res.json(updated);
+  } catch (error) {
+    res.status(400).json({ message: "Failed to update note" });
+  }
+});
 
-//GET ROUTE
+// Delete a note
+app.delete("/record/:id", async (req, res) => {
+  try {
+    const deleted = await Note.findByIdAndDelete(req.params.id);
 
+    if (!deleted) {
+      return res.status(404).json({ message: "Note not found" });
+    }
 
-app.get('/record', async (req, res) => {
-  res.send(await notes.find())
+    res.json({ message: "Deleted successfully" });
+  } catch (error) {
+    res.status(400).json({ message: "Failed to delete note" });
+  }
+});
 
-})
+// Start server after connecting to MongoDB
+const PORT = process.env.PORT || 3000;
 
-
-//POST ROUTE
-
-app.post('/record', async (req, res) => {
-
-  const date = req.body.date;
-  const text = req.body.text;
-
-  const obj = new notes({
-    date,
-    text
-  })
-
-  await obj.save()
-  res.json(obj);
-
-})
-
-
-
-//GET ROUTE
-
-app.get('/record/:date', async (req, res) => {
-  const data = await notes.find({date: req.params.date})
-
-
-  if (data.length === 0) {
-    res.status(404).send({ message: "Data Not Found" })
+async function startServer() {
+  if (!MONGODB_URI) {
+    console.error("Missing MONGODB_URI environment variable");
+    process.exit(1);
   }
 
-  else {
-    res.send(data);
+  try {
+    await mongoose.connect(MONGODB_URI);
+    console.log("MongoDB connected successfully");
 
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+  } catch (error) {
+    console.error("Failed to connect to MongoDB:", error.message);
+    process.exit(1);
   }
-})
+}
 
-
-//PUT ROUTE
-
-
-app.put('/record/:edit', async (req, res) => {
-
-  const Edit = await notes.findByIdAndUpdate(req.params.edit, {
-
-    date: req.body.date,
-    text: req.body.text
-
-  })
-
-  res.send(Edit);
-
-})
-
-
-//DELETE ROUTE
-
-
-
-app.delete('/record/:delete', async (req, res) => {
-
-  const Del = await notes.findByIdAndDelete(req.params.delete)
-
-  res.send({ message: "Deleted Successfully" })
-
-})
-
-
-
-app.listen(port, () => {
-  console.log(`server start http://localhost:${port}`)
-})
+startServer();
